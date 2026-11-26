@@ -2654,7 +2654,7 @@ function o3Draw(enter){
         const sq=[...nd.children].find(x=>x.classList.contains('o3-squad')); if(sq) edge(pp,o3Pos(sq,cv),pk,'squad:'+pk,col);
     });
     // faixas de nível
-    let lanes=''; const rows=[['.o3-card.owner','NÍVEL 01','SÓCIOS'],['.o3-roots .o3-kid > .o3-node > .o3-card','NÍVEL 02','LIDERANÇA'],['.o3-squad','NÍVEL 03','SQUADS']];
+    let lanes=''; const rows=[['.o3-card.owner','NÍVEL 03','SÓCIOS'],['.o3-roots .o3-kid > .o3-node > .o3-card','NÍVEL 04','LIDERANÇA'],['.o3-squad','NÍVEL 05','SQUADS']];
     rows.forEach(([sel,a,b])=>{ const el=cv.querySelector(sel); if(!el) return; const p=o3Pos(el,cv); lanes+=`<path class="lane" d="M0 ${p.y-16} H${W}"/><text class="lt b" x="2" y="${p.y+2}">${a}</text><text class="lt" x="2" y="${p.y+17}">${b}</text>`; });
     // link de sócios
     const cards=[...cv.querySelectorAll('#o3Roots > div > .o3-node > .o3-card')]; let sx='';
