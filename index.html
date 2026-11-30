@@ -999,6 +999,7 @@ td { padding:8px; border-top:1px solid var(--border); }
 @keyframes o3Spin{to{transform:rotate(360deg)}}
 .o3-av{width:100%;height:100%;border-radius:50%;background:linear-gradient(135deg,rgba(var(--c),1),rgba(var(--c),.4));display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;overflow:hidden;box-shadow:0 0 0 2px #0c0524}
 .o3-av img{width:100%;height:100%;object-fit:cover;display:block}
+.o3-aw.afast{position:relative}.o3-aw.afast .o3-av{filter:grayscale(1) opacity(.55);box-shadow:0 0 0 2px #0c0524,0 0 0 3.5px rgba(251,191,36,.9)}.o3-aw.afast::before{opacity:.25}.o3-aw .o3-af{position:absolute;top:-6px;left:50%;transform:translateX(-50%);font:800 7.5px ui-monospace,Menlo,monospace;letter-spacing:.06em;padding:2px 5px;border-radius:999px;background:#fbbf24;color:#1a1033;white-space:nowrap;z-index:3;font-style:normal}.o3-card .o3-aw .o3-af{font-size:9px;padding:2px 7px}.o3-row .o3-aw .o3-af,.o3-dr .lk .o3-aw .o3-af{display:none}.o3-stack .o3-aw .o3-af{display:none}.o3-m.afast span,.o3-row.afast b{color:#8d89a8}
 /* cartões */
 .o3-card{--c:168,85,247;position:relative;z-index:1;cursor:pointer;text-align:center;border-radius:20px;transition:opacity .2s,transform .2s,box-shadow .2s}
 .o3-card.lead{width:184px;padding:22px 14px 14px;background:linear-gradient(170deg,rgba(var(--c),.22),rgba(12,6,32,.92) 62%);border:1px solid rgba(var(--c),.45);box-shadow:0 12px 30px rgba(0,0,0,.4),0 0 26px rgba(var(--c),.14),inset 0 1px 0 rgba(255,255,255,.07)}
@@ -2035,11 +2036,17 @@ function formatTempoCasa(totalMeses){
     return txt;
 }
 
+// AFASTADO: a pessoa não foi desligada (sem data de saída) e continua no histórico, mas deixa de contar como ativa
+// a partir do mês atual. Meses anteriores ao mês atual a contam normalmente.
+function afCorte(){ const d=new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); }
+const afDentro = (r,c) => r.status==='AFASTADO' && c<afCorte();    // afastado que ainda conta numa data passada
+const afFora   = (r,c) => r.status==='AFASTADO' && c>=afCorte();   // afastado que não conta (período atual em diante)
 function parseTurnoverRows(json){
     const norm = v => (v==null?'':String(v)).trim().toUpperCase();
+    const normSt = v => { const t=norm(v); return t.startsWith('AFAST') ? 'AFASTADO' : t; };
     return json.map(row=>({
         nome: (row['NOME']||'').toString().trim(), genero: norm(row['GÊNERO']), dtNasc: parseDate(row['DT_NASC']),
-        canal: norm(row['CANAL']), status: norm(row['STATUS']), dtInicio: parseDate(row['DT_INÍCIO']),
+        canal: norm(row['CANAL']), status: normSt(row['STATUS']), dtInicio: parseDate(row['DT_INÍCIO']),
         dtSaida: parseDate(row['DT_SAÍDA']), tipoSaida: norm(row['TIPO_SAÍDA']), motivo: (row['MOTIVO']||'').toString().trim(),
         supervisor: (row['SUPERVISOR']||'').toString().trim(), curso: norm(row['CURSO']), statusCurso: norm(row['SUPERIOR']),
         raca: parseRaca(row)
@@ -2057,9 +2064,10 @@ document.getElementById('uploadFile').addEventListener('change', async function(
         globalData = escopoComercial(rows);
         const nAtivo = globalData.filter(r=>r.status==='ATIVO').length;
         const nInativo = globalData.filter(r=>r.status==='INATIVO').length;
-        const nOutroStatus = globalData.length - nAtivo - nInativo;
+        const nAfast = globalData.filter(r=>r.status==='AFASTADO').length;
+        const nOutroStatus = globalData.length - nAtivo - nInativo - nAfast;
         const fora = rows.length - globalData.length;
-        let msg = `✅ Turnover comercial: ${globalData.length} registros (${nAtivo} ativos, ${nInativo} inativos)`;
+        let msg = `✅ Turnover comercial: ${globalData.length} registros (${nAtivo} ativos, ${nInativo} inativos${nAfast?`, ${nAfast} afastado(s)`:''})`;
         if (fora>0) msg += ` — ${fora} linhas de outras áreas foram ignoradas`;
         if (nOutroStatus>0) msg += ` — ⚠️ ${nOutroStatus} registros com STATUS diferente de "ATIVO"/"INATIVO" foram ignorados dos totais de ativos/inativos.`;
         showMessage(msg, nOutroStatus>0 ? 'error' : 'success');
@@ -2474,6 +2482,7 @@ function getAtivosSnapshot(){
         if (area && r.canal!==area) return false;
         if (!r.dtInicio || r.dtInicio>cutoff) return false; // ainda não tinha entrado até o corte
         if (r.status==='INATIVO' && r.dtSaida && r.dtSaida<=cutoff) return false; // já tinha saído até o corte
+        if (afFora(r,cutoff)) return false; // afastado não conta como ativo
         return true;
     });
 }
@@ -2514,7 +2523,7 @@ function classificaRisco(pct){
 // acumulada), que inflava o denominador ano após ano e não batia com o Painel de Risco.
 function ativosFimAno(year, pop){
     const cutoff = new Date(year, 11, 31, 23,59,59);
-    return pop.filter(r=> r.dtInicio && r.dtInicio<=cutoff && (r.status==='ATIVO' || (r.dtSaida && r.dtSaida>cutoff)));
+    return pop.filter(r=> r.dtInicio && r.dtInicio<=cutoff && (r.status==='ATIVO' || afDentro(r,cutoff) || (r.dtSaida && r.dtSaida>cutoff)));
 }
 function desligadosAno(year, pop){
     return pop.filter(r=> r.status==='INATIVO' && r.dtSaida && r.dtSaida.getFullYear()===year);
@@ -2606,7 +2615,7 @@ function ogInit(n){ const p=ogShort(n).split(' '); return (p[0][0]+(p[1]?p[1][0]
 function ogTree(){
     const by=new Map(orgData.map(p=>[ogNk(p.nome),{...p,kids:[]}])), roots=[];
     by.forEach(n=>{ const g=n.gestor ? by.get(ogNk(n.gestor)) : null; if(g && g!==n) g.kids.push(n); else roots.push(n); });
-    const size=n=>n.kids.reduce((a,k)=>a+1+size(k),0);
+    const size=n=>n.kids.reduce((a,k)=>a+(k.afast?0:1)+size(k),0);   // afastado aparece no desenho, mas não entra na contagem
     const sort=n=>{ n.kids.forEach(sort); n.size=size(n); n.kids.sort((a,b)=> (b.kids.length>0)-(a.kids.length>0) || b.size-a.size || a.nome.localeCompare(b.nome)); };
     roots.forEach(sort); roots.sort((a,b)=>b.size-a.size);
     return roots;
@@ -2615,11 +2624,11 @@ function ogTree(){
 ogS.mode='av'; ogS.sel=null; ogS.drawn=false; ogS.dtab='traj';
 const o3c = p => ogAreaRgb(p.area);
 const o3First = n => { const f=String(n).trim().split(/\s+/)[0]; return f.charAt(0).toUpperCase()+f.slice(1).toLowerCase(); };
-function o3Aw(p){ const ph=ogPhoto(p); return `<div class="o3-aw"><div class="o3-av">${ph?`<img src="${ph}" alt="">`:ogEsc(ogInit(p.nome))}</div></div>`; }
+function o3Aw(p){ const ph=ogPhoto(p); return `<div class="o3-aw${p.afast?' afast':''}"><div class="o3-av">${ph?`<img src="${ph}" alt="">`:ogEsc(ogInit(p.nome))}</div>${p.afast?'<em class="o3-af">AFASTADO</em>':''}</div>`; }
 function o3St(p){ const q=ogS.q?ogNk(ogS.q):''; const hit=!!q&&ogNk(p.nome+' '+p.cargo).includes(q); return {hit,dim:(!!q&&!hit)||(!!ogS.area&&p.area!==ogS.area)}; }
-function o3Cls(p,extra){ const s=o3St(p); return `${extra||''} ${s.hit?'hit':''} ${s.dim?'dim':''} ${ogS.sel===ogNk(p.nome)?'sel':''}`; }
+function o3Cls(p,extra){ const s=o3St(p); return `${extra||''} ${s.hit?'hit':''} ${s.dim?'dim':''} ${ogS.sel===ogNk(p.nome)?'sel':''} ${p.afast?'afast':''}`; }
 function o3Card(n,kind,key){
-    const k=ogNk(n.nome), stat=n.size?`<div class="o3-stat"><b>${n.size}</b><small>${kind==='owner'?'no time':'no time'}</small></div>`:'';
+    const k=ogNk(n.nome), stat=(n.size||n.kids.length)?`<div class="o3-stat"><b>${n.size}</b><small>${kind==='owner'?'no time':'no time'}</small></div>`:'';
     const body=kind==='owner'
       ? `${o3Aw(n)}<div><span class="o3-ar" style="margin:0 0 4px;display:block">${ogEsc(n.area||'')}</span><div class="o3-nm">${ogEsc(ogShort(n.nome))}</div><div class="o3-ca">${ogEsc(ogCargo(n.cargo))}</div>${stat}</div>`
       : `${o3Aw(n)}<div class="o3-nm">${ogEsc(ogShort(n.nome))}</div><div class="o3-ca">${ogEsc(ogCargo(n.cargo))}</div><span class="o3-ar">${ogEsc(n.area||'')}</span>${stat}`;
@@ -2631,7 +2640,7 @@ function o3Squad(lead){
     const key=ogNk(lead.nome), closed=ogS.collapsed.has(key), ms=lead.kids;
     let body; if(closed){ body=`<div class="o3-stack">${ms.slice(0,5).map(o3Aw).join('')}${ms.length>5?`<i>+${ms.length-5}</i>`:''}</div>`; }
     else body= ogS.mode==='list' ? `<div class="o3-list">${ms.map(o3Row).join('')}</div>` : `<div class="o3-grid">${ms.map(o3Member).join('')}</div>`;
-    return `<div class="o3-squad" data-pk="${ogEsc(key)}"><div class="o3-sh" data-t="${ogEsc(key)}"><span>SQUAD // <b>${ms.length}</b></span><span>${closed?'▸':'▾'}</span></div>${body}</div>`;
+    return `<div class="o3-squad" data-pk="${ogEsc(key)}"><div class="o3-sh" data-t="${ogEsc(key)}"><span>SQUAD // <b>${ms.filter(x=>!x.afast).length}</b></span><span>${closed?'▸':'▾'}</span></div>${body}</div>`;
 }
 function o3Node(n,depth,i){
     const d=`style="--d:${(depth*.2+(i||0)*.05).toFixed(2)}s"`;
@@ -2719,13 +2728,13 @@ function o3Traj(n,by){
 function o3Team(n,by){
     const e=by.get(ogNk(n.nome)), par=e&&e.par?by.get(e.par):null; let h='';
     if(par) h+=`<div class="sec">Responde a</div>${o3Lk(par.n)}`; else h+=`<div class="sec">Posição</div><div class="sub" style="text-align:left;font-size:12.5px;color:#b8b5d0">Sócio</div>`;
-    if(n.kids.length) h+=`<div class="sec">Time de ${ogEsc(o3First(n.nome))} <span class="n">(${n.kids.length})</span></div>${n.kids.map(k=>o3Lk(k)).join('')}`;
-    else if(par){ const col=par.n.kids.filter(x=>x!==n); h+=`<div class="sec">Colegas de equipe <span class="n">(${col.length})</span></div>${col.length?col.map(k=>o3Lk(k)).join(''):'<div class="sub" style="text-align:left;font-size:12.5px;color:#b8b5d0">Sem colegas diretos.</div>'}`; }
+    if(n.kids.length) h+=`<div class="sec">Time de ${ogEsc(o3First(n.nome))} <span class="n">(${n.kids.filter(k=>!k.afast).length})</span></div>${n.kids.map(k=>o3Lk(k)).join('')}`;
+    else if(par){ const col=par.n.kids.filter(x=>x!==n&&!x.afast); h+=`<div class="sec">Colegas de equipe <span class="n">(${col.length})</span></div>${col.length?col.map(k=>o3Lk(k)).join(''):'<div class="sub" style="text-align:left;font-size:12.5px;color:#b8b5d0">Sem colegas diretos.</div>'}`; }
     return h;
 }
 function o3Drawer(key,by){
     const e=by.get(key); if(!e) return ''; const n=e.n, ph=ogPhoto(n), tab=ogS.dtab||'traj';
-    return `<button class="x" data-close="1">×</button><div class="hd"><div class="o3-aw big" style="--c:${o3c(n)}"><div class="o3-av">${ph?`<img src="${ph}" alt="">`:ogEsc(ogInit(n.nome))}</div></div><div style="min-width:0"><h4>${ogEsc(ogTitleName(n.nome))}</h4><div class="sub">${ogEsc(ogCargo(n.cargo))}</div><span class="tag">${ogEsc(n.area||'')}${n.kids.length?` · ${n.size} no time`:''}</span></div></div>
+    return `<button class="x" data-close="1">×</button><div class="hd"><div class="o3-aw big${n.afast?' afast':''}" style="--c:${o3c(n)}"><div class="o3-av">${ph?`<img src="${ph}" alt="">`:ogEsc(ogInit(n.nome))}</div></div><div style="min-width:0"><h4>${ogEsc(ogTitleName(n.nome))}</h4><div class="sub">${ogEsc(ogCargo(n.cargo))}</div><span class="tag">${ogEsc(n.area||'')}${n.afast?' · afastado':''}${n.kids.length?` · ${n.size} no time`:''}</span></div></div>
       <div class="o3-tabs"><button data-dt="traj" class="${tab==='traj'?'on':''}">Trajetória</button><button data-dt="team" class="${tab==='team'?'on':''}">Equipe</button></div>
       ${tab==='traj'?o3Traj(n,by):o3Team(n,by)}`;
 }
@@ -2733,13 +2742,13 @@ function ogTitleName(s){ return String(s||'').toLowerCase().replace(/(^|\s)([a-z
 function renderOrganograma(){
     const box=document.getElementById('ogMount'); if(!box) return;
     if(!orgData.length){ box.innerHTML=`<div class="o3-empty">Ainda não há organograma carregado.<br>Suba a <b>Base da empresa</b> (botão no topo, login master) para montar a estrutura.</div>`; return; }
-    const roots=ogTree(), total=orgData.length, leaders=orgData.filter(p=>orgData.some(q=>ogNk(q.gestor)===ogNk(p.nome))).length, areas=[...new Set(orgData.map(p=>p.area).filter(Boolean))];
+    const roots=ogTree(), total=orgData.filter(p=>!p.afast).length, leaders=orgData.filter(p=>!p.afast && orgData.some(q=>!q.afast && ogNk(q.gestor)===ogNk(p.nome))).length, areas=[...new Set(orgData.map(p=>p.area).filter(Boolean))];
     const by=new Map(); const walk=(n,par)=>{ by.set(ogNk(n.nome),{n,par}); n.kids.forEach(k=>walk(k,ogNk(n.nome))); }; roots.forEach(r=>walk(r,null));
     const enter=!ogS.drawn; ogS.drawn=true;
     box.innerHTML=`<div class="o3-top"><input class="o3-search" id="o3Search" type="search" placeholder="Buscar nome ou cargo…" value="${ogEsc(ogS.q)}" autocomplete="off"><div class="o3-chips">${areas.map(a=>`<span class="o3-chip ${ogS.area===a?'on':''}" data-a="${ogEsc(a)}" style="--c:${ogAreaRgb(a)}"><i></i>${ogEsc(a)}</span>`).join('')}</div>
       <div class="o3-tools"><div class="o3-seg"><button data-m="av" class="${ogS.mode==='av'?'on':''}">Avatares</button><button data-m="list" class="${ogS.mode==='list'?'on':''}">Lista</button></div><button class="o3-btn" id="o3Col">Recolher</button><button class="o3-btn" id="o3Exp">Expandir</button><button class="o3-btn" id="o3Zm">−</button><span id="o3Zoom" style="font-size:12px;color:var(--text2);min-width:38px;text-align:center">100%</span><button class="o3-btn" id="o3Zp">+</button><button class="o3-btn" id="o3Fit">Ajustar</button></div></div>
       <div class="o3-stage"><div class="o3-board" id="o3Board"><div class="o3-hud"><span><i></i>Org.map <b>//</b> ${total} pessoas · ${leaders} líderes · ${areas.length} áreas</span></div><div class="o3-holder" id="o3Holder"><div class="o3-canvas ${enter?'o3-enter':''}" id="o3Canvas"><div class="o3-roots" id="o3Roots">${roots.map(r=>`<div>${o3Node(r,0,0)}</div>`).join('')}</div></div></div></div><div class="o3-dr ${ogS.sel?'open':''}" id="o3Dr" style="--c:${ogS.sel&&by.get(ogS.sel)?o3c(by.get(ogS.sel).n):'168,85,247'}">${ogS.sel?o3Drawer(ogS.sel,by):''}</div></div><div class="o3-tip" id="o3Tip"></div>
-      <div class="o3-note">Clique em uma pessoa para ver os detalhes · passe o mouse para ver o caminho até o topo · clique em “SQUAD” para recolher · arraste o fundo para mover · fotos: ${orgData.filter(p=>ogPhoto(p)).length} de ${total} (quem não tem aparece com as iniciais).</div>`;
+      <div class="o3-note">Clique em uma pessoa para ver os detalhes · passe o mouse para ver o caminho até o topo · clique em “SQUAD” para recolher · arraste o fundo para mover · fotos: ${orgData.filter(p=>ogPhoto(p)).length} de ${orgData.length} (quem não tem aparece com as iniciais).</div>`;
     requestAnimationFrame(()=>{ o3Scale(); o3Draw(enter); if(ogS.sel) trace(ogS.sel,true); if(enter) setTimeout(()=>{ const c=document.getElementById('o3Canvas'); if(c) c.classList.remove('o3-enter'); },2300); });
     const cv=document.getElementById('o3Canvas'), tip=document.getElementById('o3Tip'), dr=document.getElementById('o3Dr'), bd=document.getElementById('o3Board'), byN=new Map(orgData.map(p=>[ogNk(p.nome),p]));
     const sub=k=>{ const o=[k]; const e=by.get(k); if(e) e.n.kids.forEach(c=>o.push(...sub(ogNk(c.nome)))); return o; };
@@ -2919,7 +2928,7 @@ function renderEquipesView(entradasArr, ativos, desligadosArr){
     scoped.forEach(r=>{
         if (!r.supervisor) return;
         const info = ensure(r.supervisor);
-        if (r.dtInicio && r.dtInicio<=cutoff && (r.status==='ATIVO' || (r.dtSaida && r.dtSaida>cutoff))){ info.ativosFim++; info.lA.push(r); if(r.canal) info.canais.add(r.canal); }
+        if (r.dtInicio && r.dtInicio<=cutoff && (r.status==='ATIVO' || afDentro(r,cutoff) || (r.dtSaida && r.dtSaida>cutoff))){ info.ativosFim++; info.lA.push(r); if(r.canal) info.canais.add(r.canal); }
         if (r.dtInicio && r.dtInicio>=periodStart && r.dtInicio<=cutoff){ info.entradas++; info.lE.push(r); }
         if (r.status==='INATIVO' && r.dtSaida && r.dtSaida>=periodStart && r.dtSaida<=cutoff){ info.saidas++; info.lS.push(r); }
     });
@@ -3060,7 +3069,7 @@ function renderMetasView(entradasArr, ativos, desligadosArr){
 
     const today=new Date();
     const cohort90 = globalData.filter(r=>r.dtInicio && r.dtInicio<=new Date(today.getTime()-90*86400000));
-    const retidos90 = cohort90.filter(r=> r.status==='ATIVO' || (r.dtSaida && monthsBetween(r.dtInicio,r.dtSaida)*30>90)).length;
+    const retidos90 = cohort90.filter(r=> r.status==='ATIVO' || r.status==='AFASTADO' || (r.dtSaida && monthsBetween(r.dtInicio,r.dtSaida)*30>90)).length;
     const retencaoAtual = cohort90.length? (retidos90/cohort90.length*100) : 0;
     const retencaoMeta = 90;
 
@@ -3325,7 +3334,7 @@ function renderRiscosView(entradasArr, ativos, desligadosArr){
     if (mesAnterior0 < 0){ mesAnterior0 = 11; anoAnterior -= 1; }
     function ativosFimMes(year, month0, pop){
         const cutoff = new Date(year, month0+1, 0, 23,59,59);
-        return pop.filter(r=> r.dtInicio && r.dtInicio<=cutoff && (r.status==='ATIVO' || (r.dtSaida && r.dtSaida>cutoff)));
+        return pop.filter(r=> r.dtInicio && r.dtInicio<=cutoff && (r.status==='ATIVO' || afDentro(r,cutoff) || (r.dtSaida && r.dtSaida>cutoff)));
     }
     function desligadosMes(year, month0, pop){
         const start = new Date(year, month0, 1), end = new Date(year, month0+1, 0, 23,59,59);
@@ -3573,7 +3582,7 @@ function renderCandidaturas(stages, ex){
 // Detalhes do mosaico da Visão Geral: variação do headcount, barra da meta, anel do turnover.
 function headcountEm(cut){
     const area = document.getElementById('filterArea').value;
-    return globalData.filter(r=> (!area || r.canal===area) && r.dtInicio && r.dtInicio<=cut && !(r.status==='INATIVO' && r.dtSaida && r.dtSaida<=cut)).length;
+    return globalData.filter(r=> (!area || r.canal===area) && r.dtInicio && r.dtInicio<=cut && !(r.status==='INATIVO' && r.dtSaida && r.dtSaida<=cut) && !afFora(r,cut)).length;
 }
 function renderBentoExtras(headcount, turnover, risco, entradasArr, ativos, desligadosArr){
     // Variação do headcount: sem período escolhido, compara com o fim do mês passado ("no mês");
@@ -3615,7 +3624,7 @@ function renderBentoExtras(headcount, turnover, risco, entradasArr, ativos, desl
         ent0 = globalData.filter(r=>escopo(r)&&r.dtInicio&&r.dtInicio<=ref);
         des0 = globalData.filter(r=>escopo(r)&&r.status==='INATIVO'&&r.dtSaida&&r.dtSaida<=ref);
     }
-    const at0 = globalData.filter(r=>escopo(r)&&r.dtInicio&&r.dtInicio<=ref&&!(r.status==='INATIVO'&&r.dtSaida&&r.dtSaida<=ref));
+    const at0 = globalData.filter(r=>escopo(r)&&r.dtInicio&&r.dtInicio<=ref&&!(r.status==='INATIVO'&&r.dtSaida&&r.dtSaida<=ref)&&!afFora(r,ref));
     const idadeDe = arr => media(arr.map(r=>getAge(r.dtNasc)).filter(a=>a!=null));
     const tempoDe = (arr,fim) => media(arr.map(r=>monthsBetween(r.dtInicio, fim==='saida'?r.dtSaida:ref)));
     const fmtNum = n => Math.abs(n).toFixed(1).replace('.',',');
@@ -3670,7 +3679,7 @@ function buildMonthlySeries(){
         const monthStart=new Date(y, m-1, 1);
 
         const upTo = scoped.filter(r=> r.dtInicio && r.dtInicio<=cutoff);
-        const act = upTo.filter(r=> r.status==='ATIVO' || (r.dtSaida && r.dtSaida>cutoff));
+        const act = upTo.filter(r=> r.status==='ATIVO' || afDentro(r,cutoff) || (r.dtSaida && r.dtSaida>cutoff));
         const inatMes = upTo.filter(r=> r.status==='INATIVO' && r.dtSaida && r.dtSaida>=monthStart && r.dtSaida<=cutoff);
         headcount.push(act.length);
         const { turnover: turnoverMes } = calcTurnover(act, inatMes);
@@ -3751,7 +3760,7 @@ function renderFunilRetencao(filtered){
         if (restringirAnoAtual) elegivel = elegivel.filter(r=> r.dtInicio.getFullYear()===anoAtual);
         const cohort = elegivel.filter(r=> !(r.status==='INATIVO' && r.dtSaida && r.dtSaida.getFullYear()<anoAtual));
         if (!cohort.length) return {total:0,retidos:0};
-        const retidos = cohort.filter(r=> r.status==='ATIVO').length;
+        const retidos = cohort.filter(r=> r.status==='ATIVO' || r.status==='AFASTADO').length;
         return {total:cohort.length, retidos};
     }
     const c90=cohortRetention(90, true), c180=cohortRetention(180, true), c365=cohortRetention(365, false);
@@ -3882,6 +3891,7 @@ function getAtivosPorAreaSnapshot(){
     const ativosAll = globalData.filter(r=>{
         if (!r.dtInicio || r.dtInicio>cutoff) return false;
         if (r.status==='INATIVO' && r.dtSaida && r.dtSaida<=cutoff) return false;
+        if (afFora(r,cutoff)) return false;
         return true;
     });
     const byArea={};
@@ -4670,27 +4680,27 @@ document.getElementById('uploadBase').addEventListener('change', async function(
             const nome=String(r[c.nome]||'').trim(); if(!nome||/^EXEMPLO/i.test(nome)) return;
             const k=ogNk(nome); if(seen.has(k)) return; seen.add(k);
             const sit=normKey(r[c.sit]);
-            const st = sit.startsWith('ATIV') ? 'ATIVO' : sit.startsWith('SOC') ? 'SOCIO' : sit.startsWith('DESLIG') ? 'DESLIGADO' : '';
+            const st = sit.startsWith('ATIV') ? 'ATIVO' : sit.startsWith('SOC') ? 'SOCIO' : sit.startsWith('DESLIG') ? 'DESLIGADO' : sit.startsWith('AFAST') ? 'AFASTADO' : '';
             if(!st) return;
             L.push({ nome, st, cod:c.cod?String(r[c.cod]||'').trim():'', cargo:String(r[c.cargo]||'').trim(), cbo:c.cbo?String(r[c.cbo]||'').trim():'',
                      area:c.area?String(r[c.area]||'').trim():'', gestor:c.gestor?String(r[c.gestor]||'').trim():'',
                      adm:parseDate(r[c.adm]), cargoAdm:String(r[c.cargoAdm]||'').trim(), nasc:c.nasc?parseDate(r[c.nasc]):null, saida:c.saida?parseDate(r[c.saida]):null,
                      canal:c.canal?String(r[c.canal]||'').trim():'', sup:c.sup?String(r[c.sup]||'').trim():'' });
         });
-        if(!L.length){ alert('A aba "Pessoas" está vazia ou sem Situação preenchida (ATIVO, SÓCIO ou DESLIGADO).'); e.target.value=''; return; }
-        // Organograma: ativos e sócios
-        const org=L.filter(p=>p.st!=='DESLIGADO').map(p=>({ nome:p.nome, cargo:p.cargo, area:p.area, gestor:p.gestor }));
+        if(!L.length){ alert('A aba "Pessoas" está vazia ou sem Situação preenchida (ATIVO, SÓCIO, AFASTADO ou DESLIGADO).'); e.target.value=''; return; }
+        // Organograma: ativos, sócios e afastados (afastado aparece em preto e branco, mas não entra nas contagens)
+        const org=L.filter(p=>p.st!=='DESLIGADO').map(p=>({ nome:p.nome, cargo:p.cargo, area:p.area, gestor:p.gestor, afast:p.st==='AFASTADO' }));
         // Cargos: só ativos
         const cargos=L.filter(p=>p.st==='ATIVO' && p.cargo).map(p=>({ cod:p.cod, nome:p.nome, cargo:p.cargo, cbo:p.cbo, admissao:p.adm, nascimento:p.nasc }));
         // MDP: ativos e desligados (sócios ficam de fora)
-        const pessoas=L.filter(p=>p.st!=='SOCIO' && p.adm).map(p=>({ nome:p.nome, adm:p.adm, cargoAdm:p.cargoAdm||p.cargo, cargoAtual:p.cargo, sit:p.st, saida:p.saida, canal:p.canal, sup:p.sup }));
+        const pessoas=L.filter(p=>p.st!=='SOCIO' && p.st!=='AFASTADO' && p.adm).map(p=>({ nome:p.nome, adm:p.adm, cargoAdm:p.cargoAdm||p.cargo, cargoAtual:p.cargo, sit:p.st, saida:p.saida, canal:p.canal, sup:p.sup }));
         const movs=mr.map(r=>({ nome:String(r[mN]||'').trim(), data:parseDate(r[mD]), de:mDe?String(r[mDe]||'').trim():'', para:String(r[mPa]||'').trim(), tipo:mT?String(r[mT]||'').trim():'Troca de cargo/função', motivo:mM?String(r[mM]||'').trim():'' })).filter(m=>m.nome && m.data && m.para);
         const names=new Set(org.map(p=>ogNk(p.nome))), orf=org.filter(p=>p.gestor && !names.has(ogNk(p.gestor)));
         cargosData=cargos; orgData=org; mdpData={pessoas,movs};
         ogS.sel=null; ogS.collapsed.clear(); ogS.drawn=false; ogS.scale=null; mdSel=null; mdFilter='todos'; mdSearch='';
         renderCargosView(); renderMdpView(); renderOrganograma(); if(globalData.length) renderAll(); syncToBackend();
-        const nAt=L.filter(p=>p.st==='ATIVO').length, nSo=L.filter(p=>p.st==='SOCIO').length, nDe=L.filter(p=>p.st==='DESLIGADO').length;
-        let msg=`✅ Base da empresa carregada: ${nAt} ativos, ${nSo} sócios, ${nDe} desligados · ${movs.filter(m=>MD_PROMO.includes(m.tipo)).length} movimentações`;
+        const nAt=L.filter(p=>p.st==='ATIVO').length, nSo=L.filter(p=>p.st==='SOCIO').length, nDe=L.filter(p=>p.st==='DESLIGADO').length, nAf=L.filter(p=>p.st==='AFASTADO').length;
+        let msg=`✅ Base da empresa carregada: ${nAt} ativos, ${nSo} sócios, ${nAf?nAf+' afastado(s), ':''}${nDe} desligados · ${movs.filter(m=>MD_PROMO.includes(m.tipo)).length} movimentações`;
         if(orf.length) msg+=` · ⚠️ ${orf.length} com gestor não encontrado: ${orf.slice(0,3).map(p=>ogShort(p.nome)).join(', ')}${orf.length>3?'…':''}`;
         showMessage(msg, orf.length?'error':'');
     }catch(err){ console.error(err); alert('Erro ao processar a Base da empresa: '+err.message); }
@@ -4972,7 +4982,7 @@ const CH_KB = [
   c:'Base: todos que entraram há 90 dias ou mais, de qualquer ano. Conta como retido quem está ativo ou quem saiu depois de mais de 90 dias. A meta é 90%.',
   l:'Atenção: é diferente do 360 Retidos da Visão Geral, que no anel de 90 dias só considera quem entrou neste ano e conta apenas quem ainda está ativo.',
   r:['retidos360','onboarding_risco'],
-  now:()=>{ const t=new Date(); const c=globalData.filter(r=>r.dtInicio && r.dtInicio<=new Date(t.getTime()-90*86400000)); const ok=c.filter(r=>r.status==='ATIVO'||(r.dtSaida&&monthsBetween(r.dtInicio,r.dtSaida)*30>90)).length; return `<em>${c.length?chPct(ok/c.length*100):'—'}</em> (${ok} de ${c.length})`; } },
+  now:()=>{ const t=new Date(); const c=globalData.filter(r=>r.dtInicio && r.dtInicio<=new Date(t.getTime()-90*86400000)); const ok=c.filter(r=>r.status==='ATIVO'||r.status==='AFASTADO'||(r.dtSaida&&monthsBetween(r.dtInicio,r.dtSaida)*30>90)).length; return `<em>${c.length?chPct(ok/c.length*100):'—'}</em> (${ok} de ${c.length})`; } },
 { id:'meta_contratacoes', abas:['metas'], nome:'Contratações do mês',
   k:['contratacoes do mes','meta de contratacoes','contratacoes nov','preencha a meta'],
   o:'Compara quantas contratações aconteceram no mês com a meta de contratação do mês.',
@@ -5128,7 +5138,7 @@ const CH_KB = [
   c:'Vem da coluna Gestor imediato da Base da empresa. "No time" é o total de pessoas abaixo daquele líder. A cor da área vem da coluna Área. Dá para alternar entre Avatares e Lista e recolher ou expandir cada squad.',
   l:'Clique em uma pessoa para ver os detalhes e a trajetória, ou passe o mouse para ver o caminho até o topo.',
   r:['md_trajetorias'],
-  now:()=>{ const n=(typeof orgData!=='undefined')?orgData.length:0; return `<em>${n}</em> pessoas no organograma`; } },
+  now:()=>{ const n=(typeof orgData!=='undefined')?orgData.filter(p=>!p.afast).length:0; return `<em>${n}</em> pessoas no organograma`; } },
 
 /* ---------------- RISCOS ---------------- */
 { id:'risco_geral', abas:['riscos'], nome:'Risco geral',
@@ -5200,7 +5210,7 @@ function chSupStats(){
 function chNoMdp(){ return `Para responder isso eu preciso da <b>Base da empresa</b> carregada (botão no topo, login master).`; }
 function chLeaders(){
     if(typeof orgData==='undefined' || !orgData.length) return null;
-    const by=new Map(); orgData.forEach(p=>{ const k=ogNk(p.gestor); if(!k) return; if(!by.has(k)) by.set(k,[]); by.get(k).push(p); });
+    const by=new Map(); orgData.filter(p=>!p.afast).forEach(p=>{ const k=ogNk(p.gestor); if(!k) return; if(!by.has(k)) by.set(k,[]); by.get(k).push(p); });
     const tot=p=>{ const kids=by.get(ogNk(p.nome))||[]; return kids.length+kids.reduce((a,k)=>a+tot(k),0); };
     return { by, tot, leaders: orgData.filter(p=>by.has(ogNk(p.nome))) };
 }
@@ -5274,7 +5284,7 @@ const CH_NEW = [
 { id:'meta_status', qty:true, abas:CH_ALL, nome:'Estamos dentro das metas?',
   k:['estamos dentro das metas','quanto falta para a meta','dentro da meta','estamos dentro da meta','falta para a meta de headcount','bateu a meta','meta de turnover','como estamos nas metas','status das metas'],
   html:()=>{ const s=chS(); const t=calcTurnover(s.a,s.i).turnover, gap=HEADCOUNT_META-s.a.length;
-      const tt=new Date(); const c=globalData.filter(r=>r.dtInicio&&r.dtInicio<=new Date(tt.getTime()-90*86400000)); const ok=c.filter(r=>r.status==='ATIVO'||(r.dtSaida&&monthsBetween(r.dtInicio,r.dtSaida)*30>90)).length; const rr=c.length?ok/c.length*100:0;
+      const tt=new Date(); const c=globalData.filter(r=>r.dtInicio&&r.dtInicio<=new Date(tt.getTime()-90*86400000)); const ok=c.filter(r=>r.status==='ATIVO'||r.status==='AFASTADO'||(r.dtSaida&&monthsBetween(r.dtInicio,r.dtSaida)*30>90)).length; const rr=c.length?ok/c.length*100:0;
       return `<b style="display:block;margin-bottom:6px">Situação das metas</b>`+chRows([
         `Headcount: ${chN(s.a.length)} de ${HEADCOUNT_META} · ${gap>0?'faltam '+chN(gap):'meta batida'}`,
         `Turnover: ${chN(chP1(t))} para meta de até 15% · ${t<=15?'dentro da meta':'acima da meta em '+chP1(t-15).replace('%',' pts')}`,
