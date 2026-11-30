@@ -4675,13 +4675,13 @@ document.getElementById('uploadBase').addEventListener('change', async function(
         const mN=col(mr,k=>k==='NOME'), mD=col(mr,k=>k==='DATA'), mDe=col(mr,k=>k.includes('ANTERIOR')), mPa=col(mr,k=>k.includes('NOVO')), mT=col(mr,k=>k==='TIPO'), mM=col(mr,k=>k.includes('MOTIVO'));
         if(!mr.length || !mN || !mD || !mPa){ alert('Não encontrei a aba "Movimentações" com as colunas Nome, Data e Cargo novo.'); e.target.value=''; return; }
         // Salário e CPF não existem nesta planilha e, mesmo que apareçam, não são lidos.
-        const seen=new Set(), L=[];
+        const seen=new Set(), L=[], semSit=[];
         pr.forEach(r=>{
             const nome=String(r[c.nome]||'').trim(); if(!nome||/^EXEMPLO/i.test(nome)) return;
             const k=ogNk(nome); if(seen.has(k)) return; seen.add(k);
             const sit=normKey(r[c.sit]);
             const st = sit.startsWith('ATIV') ? 'ATIVO' : sit.startsWith('SOC') ? 'SOCIO' : sit.startsWith('DESLIG') ? 'DESLIGADO' : sit.startsWith('AFAST') ? 'AFASTADO' : '';
-            if(!st) return;
+            if(!st){ semSit.push(ogShort(nome)+' ('+(String(r[c.sit]||'').trim()||'vazio')+')'); return; }
             L.push({ nome, st, cod:c.cod?String(r[c.cod]||'').trim():'', cargo:String(r[c.cargo]||'').trim(), cbo:c.cbo?String(r[c.cbo]||'').trim():'',
                      area:c.area?String(r[c.area]||'').trim():'', gestor:c.gestor?String(r[c.gestor]||'').trim():'',
                      adm:parseDate(r[c.adm]), cargoAdm:String(r[c.cargoAdm]||'').trim(), nasc:c.nasc?parseDate(r[c.nasc]):null, saida:c.saida?parseDate(r[c.saida]):null,
@@ -4702,7 +4702,8 @@ document.getElementById('uploadBase').addEventListener('change', async function(
         const nAt=L.filter(p=>p.st==='ATIVO').length, nSo=L.filter(p=>p.st==='SOCIO').length, nDe=L.filter(p=>p.st==='DESLIGADO').length, nAf=L.filter(p=>p.st==='AFASTADO').length;
         let msg=`✅ Base da empresa carregada: ${nAt} ativos, ${nSo} sócios, ${nAf?nAf+' afastado(s), ':''}${nDe} desligados · ${movs.filter(m=>MD_PROMO.includes(m.tipo)).length} movimentações`;
         if(orf.length) msg+=` · ⚠️ ${orf.length} com gestor não encontrado: ${orf.slice(0,3).map(p=>ogShort(p.nome)).join(', ')}${orf.length>3?'…':''}`;
-        showMessage(msg, orf.length?'error':'');
+        if(semSit.length) msg+=` · ⚠️ ${semSit.length} pessoa(s) FORA do dash por Situação não reconhecida (use ATIVO, SÓCIO, AFASTADO ou DESLIGADO): ${semSit.slice(0,4).join(', ')}${semSit.length>4?'…':''}`;
+        showMessage(msg, (orf.length||semSit.length)?'error':'');
     }catch(err){ console.error(err); alert('Erro ao processar a Base da empresa: '+err.message); }
     e.target.value='';
 });
