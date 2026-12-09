@@ -2276,7 +2276,8 @@ function parseCustos(sheets){
     if (!pr['CUSTO_MENSAL_ENTRADA']) avisos.push('CUSTO_MENSAL_ENTRADA');
     const tur = (sheets['Turmas']||[]).filter(r=>!cxIsEx(r)).map(r=>({
         nome:String(r['TURMA']||'').trim(), pIni:parseDate(r['DATA_INICIO_PROCESSO']), pFim:parseDate(r['DATA_FIM_PROCESSO']),
-        trainStart:parseDate(r['DATA_INICIO_TREINAMENTO']), diasTrein:Number(r['DIAS_TREINAMENTO'])||0
+        trainStart:parseDate(r['DATA_INICIO_TREINAMENTO']), diasTrein:Number(r['DIAS_TREINAMENTO'])||0,
+        monMes:cxMoney(r['CUSTO_MENSAL_MONITOR'])   // opcional: custo mensal do monitor naquela turma (vazio = usa o da aba Parametros)
     })).filter(t=>t.trainStart);
     // cada dia útil é dividido entre as turmas que estão em processo (ou treinamento) naquele dia — ninguém é cobrado em dobro
     const procDays = tur.map(t=> (t.pIni&&t.pFim&&t.pFim>=t.pIni) ? cxBizRange(t.pIni,t.pFim) : []);
@@ -2286,7 +2287,7 @@ function parseCustos(sheets){
     const turmas = tur.map((t,i)=>({
         nome:t.nome, trainStart:t.trainStart, diasTrein:t.diasTrein,
         recrut: procDays[i].reduce((a,k)=>a+diaRH/cp[k],0),
-        monitor: trDays[i].reduce((a,k)=>a+diaMon/ct[k],0)
+        monitor: trDays[i].reduce((a,k)=>a+((t.monMes>0 ? t.monMes/du : diaMon)/ct[k]),0)
     }));
     const gastos = (sheets['Gastos']||[]).filter(r=>!cxIsEx(r)).map(r=>({ data:parseDate(r['DATA']), cat:String(r['CATEGORIA']||'').trim(), canal:normCanalCandidatura(r['CANAL']), valor:cxMoney(r['VALOR']) })).filter(g=>g.data && g.valor>0);
     const rescisoes = (sheets['Rescisoes']||[]).filter(r=>!cxIsEx(r)).map(r=>({ data:parseDate(r['DATA_SAIDA']), tipo: /INVOL/i.test(String(r['TIPO_SAIDA']||'').normalize('NFD').replace(/[̀-ͯ]/g,'')) ? 'INVOLUNTARIO' : 'VOLUNTARIO', canal:cxArea(r['CANAL']), valor:cxMoney(r['VALOR']) })).filter(g=>g.data && g.valor>0);
